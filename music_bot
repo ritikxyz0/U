@@ -1,0 +1,85 @@
+from telethon import TelegramClient, events, types
+import subprocess
+import os
+from pytgcalls import PyTgCalls
+from pytgcalls.types import AudioPiped
+
+# Telegram API credentials (get from https://my.telegram.org)
+API_ID = 24788715  # Replace with your API ID
+API_HASH = '1803bb45fb125f52ff171f1d550ac5a9'  # Replace with your API HASH
+SESSION_NAME = 'my_account'  # Session file name
+
+# Initialize client
+client = TelegramClient(SESSION_NAME, API_ID, API_HASH)
+pytgcalls = PyTgCalls(client)
+
+# Song queue
+song_queue = []
+
+async def play_next_song(chat_id):
+    if song_queue:
+        song_path = song_queue.pop(0)
+        
+        # Convert to raw audio using FFmpeg
+        raw_audio = "temp.raw"
+        command = [
+            'ffmpeg',
+            '-i', song_path,
+            '-f', 's16le',
+            '-ac', '1',
+            '-ar', '48000',
+            raw_audio
+        ]
+        subprocess.run(command, check=True)
+        
+        # Join VC and play audio
+        try:
+            await pytgcalls.join_group_call(
+                chat_id,
+                AudioPiped(raw_audio),
+            )
+            print(f"🎶 Now playing: {os.path.basename(song_path)}")
+        except Exception as e:
+            print(f"Error: {e}")
+        finally:
+            if os.path.exists(raw_audio):
+                os.remove(raw_audio)
+
+@client.on(events.NewMessage(pattern='/play (.*)'))
+async def play_song(event):
+    song_name = event.pattern_match.group(1)
+    # Add your song download logic here (e.g., from YouTube)
+    # For now we'll assume the song exists locally
+    if os.path.exists(song_name):
+        song_queue.append(song_name)
+        await event.reply(f"✅ Added to queue: {song_name}")
+        if len(song_queue) == 1:  # If first song, start playing
+            await play_next_song(event.chat_id)
+    else:
+        await event.reply("❌ Song not found!")
+
+@client.on(events.NewMessage(pattern='/skip'))
+async def skip_song(event):
+    await pytgcalls.leave_group_call(event.chat_id)
+    await event.reply("⏭ Skipped current song")
+    await play_next_song(event.chat_id)
+
+@client.on(events.NewMessage(pattern='/stop'))
+async def stop_music(event):
+    song_queue.clear()
+    await pytgcalls.leave_group_call(event.chat_id)
+    await event.reply("⏹ Music stopped")
+
+@client.on(events.NewMessage(pattern='/xyz'))
+async def xyz_command(event):
+    await event.reply("✨ This is your custom /xyz command!")
+    # Add your custom functionality here
+
+async def main():
+    await client.start()
+    print("🎧 Music Bot is running...")
+    await client.run_until_disconnected()
+
+if name == 'main':
+    pytgcalls.start()
+    client.loop.run_until_complete(main())
